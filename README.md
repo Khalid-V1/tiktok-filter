@@ -1,5 +1,7 @@
 # TikTok Filter
 
+**Status: v0.0.1 Beta.**
+
 Filter posts and accounts across desktop TikTok, including For You, Following, search, and profile grids. Matching items disappear from the page and the layout closes the space they occupied. Direct links to filtered profiles, posts, or hashtags return to For You automatically.
 
 ## Install on Chrome
