@@ -11,6 +11,8 @@
   const mediaSelector = "video,audio";
   const blockedContainer = `[${stateAttribute}="hidden"],[${stateAttribute}="pending"],[${hiddenEntry}]`;
   const cards = new Map();
+  const profileHashtagCards = new Map();
+  const profileGrid = '[class$="-DivVideoFeed"],[class*="-DivVideoFeed "],[class$="-DivVideoFeedV2"],[class*="-DivVideoFeedV2 "],[role="grid"]';
   const guardedMedia = new Map();
   const stored = {};
   const received = new Set();
@@ -27,6 +29,8 @@
   let pathStarted;
   let pagePending = false;
   let redirecting = false;
+  let profileHashtagScope = "";
+  let hashtagSignature = "";
 
   function guard(media, attemptedPlay = false) {
     let previous = guardedMedia.get(media);
@@ -67,9 +71,55 @@
     document.documentElement?.toggleAttribute(pendingPage, pagePending);
   }
 
-  function waitingForText(post) {
+  function waitingForText(post, includeHashtags = true) {
     return (rules.keywords.length && !post.captions.length) ||
-      (rules.hashtags.size && !post.captions.length && !post.hashtags.length);
+      (includeHashtags && rules.hashtags.size && !post.captions.length && !post.hashtags.length);
+  }
+
+  function profileHashtagRules() {
+    const scope = ready && active && rules.hashtags.size && /^\/@[^/]+\/?$/.test(path) ?
+      path + "\n" + hashtagSignature : "";
+    if (scope !== profileHashtagScope) {
+      profileHashtagCards.clear();
+      profileHashtagScope = scope;
+    }
+    if (!scope) return null;
+    return { keywords: [], hashtags: rules.hashtags, accounts: new Set(), videos: new Set() };
+  }
+
+  function profileHashtagState(post, profileRules, now) {
+    const id = post.ids[0];
+    if (!id || !profileRules) return null;
+
+    // Preview replacements can drop captions or change the player's source for the same post.
+    let state = profileHashtagCards.get(id);
+    if (!state) {
+      state = { since: now, hasText: false, blocked: false, slot: null };
+      profileHashtagCards.set(id, state);
+    }
+    state.hasText ||= Boolean(post.captions.length || post.hashtags.length);
+    state.blocked ||= shield.matches(profileRules, post);
+    return state;
+  }
+
+  function profileHashtagSlot(card, members, state) {
+    const grid = card.closest('[data-e2e="user-post-item-list"]') || card.parentElement?.closest(profileGrid);
+    if (grid && grid !== card) {
+      let slot = card;
+      while (slot.parentElement !== grid) slot = slot.parentElement;
+      if (!members.some(other => other !== card && slot.contains(other))) {
+        state.slot = slot;
+        return slot;
+      }
+    }
+
+    const previous = state.slot;
+    if (previous?.isConnected && previous.contains(card) &&
+        !members.some(other => other !== card && previous.contains(other))) return previous;
+
+    const slot = posts.layoutSlot(card, members);
+    state.slot = slot === card ? null : slot;
+    return slot;
   }
 
   function checkPage(index, now) {
@@ -108,6 +158,7 @@
     syncScope();
     const now = performance.now();
     const index = active ? posts.indexedPosts() : new Map();
+    const profileRules = profileHashtagRules();
     checkPage(index, now);
     if (pagePending) return;
 
@@ -132,15 +183,20 @@
         cards.set(card, record);
       }
       let state = "allowed";
-      const waiting = waitingForText(post) || (rules.accounts.size && !post.accounts.length) ||
+      const profileHashtag = profileHashtagState(post, profileRules, now);
+      const waiting = waitingForText(post, !profileHashtag) || (rules.accounts.size && !post.accounts.length) ||
         (rules.videos.size && !post.ids.length);
-      const decisionAt = record.since + metadataWait;
+      const decisionAt = Math.max(
+        waiting ? record.since + metadataWait : 0,
+        profileHashtag && !profileHashtag.hasText ? profileHashtag.since + metadataWait : 0
+      );
       if (!ready) state = "pending";
-      else if (shield.matches(rules, post)) {
+      else if (profileHashtag?.blocked || shield.matches(rules, post)) {
         state = "hidden";
-        const slot = posts.layoutSlot(card, found);
+        const slot = profileHashtag?.blocked ?
+          profileHashtagSlot(card, found, profileHashtag) : posts.layoutSlot(card, found);
         if (slot !== card) entries.add(slot);
-      } else if (waiting && now < decisionAt) {
+      } else if (now < decisionAt) {
         state = "pending";
         nextCheck = Math.min(nextCheck, decisionAt);
       }
@@ -213,6 +269,7 @@
   function refreshRules() {
     settings = shield.readStoredSettings(stored);
     rules = shield.compile(settings);
+    hashtagSignature = JSON.stringify([...rules.hashtags].sort());
     evaluate();
   }
 
