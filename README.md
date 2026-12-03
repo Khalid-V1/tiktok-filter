@@ -25,3 +25,7 @@ Click **TikTok Filter** in your browser's Extensions menu. Enter one rule per li
 To hide one specific clip, paste its full TikTok URL into **Post IDs**. **Export** saves your rules to a JSON backup. **Import** also accepts backups from the earlier TikTok Feed Shield versions.
 
 Filtering takes place in your browser. TikTok still keeps your follows and account settings. A title shown only inside a video or drawn onto a thumbnail may require a Post ID rule. Rules are stored in this browser profile.
+
+## Contributing
+
+Read the [contributor guide](CONTRIBUTING.md) before opening a pull request.
