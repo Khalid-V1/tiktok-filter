@@ -13,7 +13,7 @@ Filter posts and accounts across desktop TikTok, including For You, Following, s
 
 ## Add or change rules
 
-Click **TikTok Filter** in your browser's Extensions menu. Enter one rule per line. The **Accounts** tab applies changes as you type, including on open TikTok tabs. Use **Save changes** for the other rule lists and switches.
+Click **TikTok Filter** in your browser's Extensions menu. Enter one rule per line. Select **Save changes** to apply all rule lists and the filtering switch to open TikTok tabs.
 
 | Tab | What matches | Example |
 |---|---|---|

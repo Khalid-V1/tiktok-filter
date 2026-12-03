@@ -2,7 +2,8 @@
 
 globalThis.FeedShieldAccountRows = (() => {
   const shield = globalThis.FeedShield;
-  const profileLink = 'a[href*="/@"]';
+  const profileLink = 'a:is([href*="/@"],[href^="@"])';
+  const avatar = 'img,[data-e2e="avatar"]';
   const rowSelector = [
     '[data-e2e="follow-accounts-user"]', '[data-e2e="following-account"]',
     '[data-e2e="following-account-item"]', '[data-e2e="suggested-account"]',
@@ -14,14 +15,15 @@ globalThis.FeedShieldAccountRows = (() => {
   const sidebar = [
     "aside", "nav", '[role="complementary"]', '[data-e2e="recommend-accounts"]',
     '[data-e2e="follow-accounts"]', '[data-e2e="following-accounts"]',
-    '[class*="-DivSideNavContainer"]', '[class*="-DivSideNavWrapper"]', '[class*="-DivSideNav"]'
+    '[data-e2e="side-nav"]', '[class*="-DivMainSideNav"]', '[class*="-DivSideNav"]',
+    '[class*="-DivFollowAccounts"]', '[class*="-DivFollowingAccounts"]'
   ].join(",");
   const handleSelector = [
     "[data-username]", "[data-unique-id]", '[data-e2e="search-user-unique-id"]', '[data-e2e="search-user-username"]',
     '[data-e2e="user-unique-id"]', '[data-e2e="following-account-username"]',
     '[class*="-PUserUniqueId"]', '[class*="-PFollowUserUniqueId"]'
   ].join(",");
-  const sidebarText = `:is(${sidebar}) :is(span,p,h3,h4,strong)`;
+  const sidebarText = `:is(${sidebar}) :is(span,p,h3,h4,strong,div)`;
 
   function hasOtherAccount(element, handle) {
     return [...element.querySelectorAll(profileLink)].some(link => {
@@ -42,7 +44,7 @@ globalThis.FeedShieldAccountRows = (() => {
       group = group.parentElement, depth++) {
       if (hasOtherAccount(group, handle) || group.textContent.length > 160) break;
       if (group.matches('a[href],button,[role="link"]')) return group;
-      if (group.querySelectorAll('img,[data-e2e="avatar"]').length === 1 &&
+      if (group.querySelectorAll(avatar).length === 1 &&
           !group.querySelector('button,[role="button"],a[href]:not([href*="/@"])')) return group;
     }
     return anchor || node;
@@ -64,12 +66,20 @@ globalThis.FeedShieldAccountRows = (() => {
     }
 
     for (const node of blocked.size ? document.querySelectorAll(`${handleSelector},${sidebarText}`) : []) {
-      if (node.closest(`a[href],${captionSelector}`)) continue;
+      if (node.closest(captionSelector)) continue;
+      const linkedProfile = node.closest(profileLink);
+      if (linkedProfile && shield.parseLink(linkedProfile.href).account) continue;
       if (node.closest(cardSelector) && !node.closest(rowSelector)) continue;
-      if (node.children.length && !node.matches(handleSelector)) continue;
+
+      const knownHandle = node.matches(handleSelector);
+      if (node.children.length && !knownHandle) continue;
       const handle = shield.account(node.getAttribute("data-username") ||
         node.getAttribute("data-unique-id") || node.textContent);
-      if (blocked.has(handle)) hidden.add(rowFor(node, handle, cardSelector));
+      if (!blocked.has(handle)) continue;
+
+      const row = rowFor(node, handle, cardSelector);
+      // A text-only sidebar match must belong to an account row with an avatar.
+      if (knownHandle || (row !== node && row.querySelector(avatar))) hidden.add(row);
     }
     for (const link of blockedTags.size ? document.querySelectorAll('a[href*="/tag/"]') : []) {
       const tag = shield.parseLink(link.href).hashtag;

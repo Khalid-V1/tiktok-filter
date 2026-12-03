@@ -14,13 +14,11 @@ const status = document.getElementById("status");
 const examples = {
   keywords: ["game ending\nfinal boss", "One word or phrase per line. Matches captions and available titles."],
   hashtags: ["#spoileralert", "One exact hashtag per line."],
-  accounts: ["@example_creator", "One handle or profile URL per line. Account rules save as you type."],
+  accounts: ["@example_creator", "One handle or profile URL per line."],
   videos: ["7123456789012345678", "One post ID or full TikTok post URL per line."]
 };
 let drafts = {};
 let active = "keywords";
-let accountRevision = 0;
-let accountsNeedSave = false;
 
 function announce(message, error = false) {
   status.textContent = message;
@@ -81,31 +79,21 @@ for (const tab of tabs) {
 }
 
 form.addEventListener("input", () => announce(""), true);
-editor.addEventListener("input", async () => {
+editor.addEventListener("input", () => {
   drafts[active] = editor.value;
-  if (active !== "accounts") return;
-
-  accountsNeedSave = true;
-  const revision = ++accountRevision;
-  try {
-    const accounts = shield.cleanList("accounts", editor.value.split(/\r?\n/), true);
-    await chrome.storage.local.set({ [shield.accountsKey]: accounts });
-    if (revision !== accountRevision) return;
-    accountsNeedSave = false;
-    if (active === "accounts" && !controls.disabled) announce("Account rules applied.");
-  } catch (error) {
-    if (revision === accountRevision) announce(error.message || "Could not save account rules.", true);
-  }
 });
 form.addEventListener("submit", async event => {
   event.preventDefault();
+  if (controls.disabled) return;
   try {
+    drafts[active] = editor.value;
     const settings = editedSettings();
     controls.disabled = true;
-    const update = { [shield.storageKey]: settings };
-    if (accountsNeedSave) update[shield.accountsKey] = settings.accounts;
-    await chrome.storage.local.set(update);
-    accountsNeedSave = false;
+    announce("Saving changes…");
+    await chrome.storage.local.set({
+      [shield.storageKey]: settings,
+      [shield.accountsKey]: settings.accounts
+    });
     showSettings(settings);
     announce("Changes saved.");
   } catch (error) {
@@ -124,8 +112,6 @@ backupFile.addEventListener("change", async () => {
     controls.disabled = true;
     if (file.size > shield.maxBackupBytes) throw new Error("Choose a backup under 1 MB.");
     const settings = shield.fromBackup(JSON.parse(await file.text()));
-    accountRevision++;
-    accountsNeedSave = true;
     showSettings(settings);
     announce("Backup loaded. Select Save changes to apply it.");
   } catch (error) {
