@@ -1,0 +1,239 @@
+"use strict";
+
+(() => {
+  const shield = globalThis.FeedShield;
+  const posts = globalThis.TikTokFilterPosts;
+  const accountRows = globalThis.FeedShieldAccountRows;
+  const activeAttribute = "data-ttfs-active";
+  const stateAttribute = "data-ttfs-state";
+  const hiddenEntry = "data-ttfs-entry-hidden";
+  const pendingPage = "data-ttfs-page-pending";
+  const mediaSelector = "video,audio";
+  const blockedContainer = `[${stateAttribute}="hidden"],[${stateAttribute}="pending"],[${hiddenEntry}]`;
+  const cards = new Map();
+  const guardedMedia = new Map();
+  const stored = {};
+  const received = new Set();
+  const metadataWait = 850;
+  const directMetadataWait = 1500;
+  let hiddenEntries = new Set();
+  let settings = shield.readSettings();
+  let rules = shield.compile(settings);
+  let ready = false;
+  let active = false;
+  let frame = 0;
+  let pendingTimer = 0;
+  let path;
+  let pathStarted;
+  let pagePending = false;
+  let redirecting = false;
+
+  function guard(media, attemptedPlay = false) {
+    let previous = guardedMedia.get(media);
+    if (!previous) {
+      previous = { muted: media.muted, resume: false };
+      guardedMedia.set(media, previous);
+    }
+    previous.resume ||= attemptedPlay || !media.paused;
+    if (!media.muted) media.muted = true;
+    if (!media.paused) media.pause();
+  }
+
+  function release(media) {
+    const previous = guardedMedia.get(media);
+    if (!previous) return;
+    guardedMedia.delete(media);
+    media.muted = previous.muted;
+    if (!previous.resume || !media.isConnected || document.hidden) return;
+    const bounds = media.getBoundingClientRect();
+    const visibleHeight = Math.min(innerHeight, bounds.bottom) - Math.max(0, bounds.top);
+    if (bounds.height > 0 && visibleHeight > bounds.height / 3 &&
+        bounds.right > 0 && bounds.left < innerWidth) {
+      media.play().catch(() => {});
+    }
+  }
+
+  function syncScope() {
+    active = !ready || (settings.enabled &&
+      Boolean(rules.keywords.length || rules.hashtags.size || rules.accounts.size || rules.videos.size));
+    document.documentElement?.toggleAttribute(activeAttribute, active);
+    if (path === location.pathname) return;
+    path = location.pathname;
+    pathStarted = performance.now();
+    const url = shield.parseLink(location.href);
+    const checkPost = url.video && (rules.keywords.length || rules.hashtags.size || rules.videos.has(url.video));
+    pagePending = (!ready && Boolean(url.account || url.hashtag)) ||
+      (active && Boolean(checkPost || rules.accounts.has(url.account) || rules.hashtags.has(url.hashtag)));
+    document.documentElement?.toggleAttribute(pendingPage, pagePending);
+  }
+
+  function waitingForText(post) {
+    return (rules.keywords.length && !post.captions.length) ||
+      (rules.hashtags.size && !post.captions.length && !post.hashtags.length);
+  }
+
+  function checkPage(index, now) {
+    const url = shield.parseLink(location.href);
+    const post = posts.directMetadata(url, index);
+    const matched = ready && active && shield.matches(rules, post);
+    const deadline = pathStarted + directMetadataWait;
+    pagePending = matched || (!ready && Boolean(url.account || url.hashtag)) ||
+      (active && Boolean(url.video) && waitingForText(post) && now < deadline);
+    document.documentElement?.toggleAttribute(pendingPage, pagePending);
+    if (pagePending) {
+      for (const media of document.querySelectorAll(mediaSelector)) guard(media);
+    }
+    if (matched && !redirecting) {
+      redirecting = true;
+      location.replace("/foryou");
+    }
+    if (ready && pagePending && !redirecting) pendingTimer = setTimeout(evaluate, Math.max(1, deadline - now));
+  }
+
+  function updateEntries(entries) {
+    for (const entry of hiddenEntries) {
+      if (!entries.has(entry)) entry.removeAttribute(hiddenEntry);
+    }
+    for (const entry of entries) {
+      if (!entry.hasAttribute(hiddenEntry)) entry.setAttribute(hiddenEntry, "");
+    }
+    hiddenEntries = entries;
+  }
+
+  function evaluate() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    clearTimeout(pendingTimer);
+    if (redirecting) return;
+    syncScope();
+    const now = performance.now();
+    const index = active ? posts.indexedPosts() : new Map();
+    checkPage(index, now);
+    if (pagePending) return;
+
+    const entries = ready && active ?
+      accountRows.collect(rules.accounts, rules.hashtags, posts.cardSelector, posts.captionSelector) : new Set();
+    const found = active ? posts.collectCards() : [];
+    const foundSet = new Set(found);
+    for (const card of cards.keys()) {
+      if (foundSet.has(card)) continue;
+      card.removeAttribute(stateAttribute);
+      cards.delete(card);
+    }
+    let nextCheck = Infinity;
+    for (const card of found) {
+      const post = posts.metadata(card, index);
+      const player = card.matches("video") ? card : card.querySelector("video");
+      const identity = [post.ids[0], player?.getAttribute("src"),
+        player?.querySelector("source[src]")?.getAttribute("src")].join("|");
+      let record = cards.get(card);
+      if (!record || record.identity !== identity) {
+        record = { since: now, identity };
+        cards.set(card, record);
+      }
+      let state = "allowed";
+      const waiting = waitingForText(post) || (rules.accounts.size && !post.accounts.length) ||
+        (rules.videos.size && !post.ids.length);
+      const decisionAt = record.since + metadataWait;
+      if (!ready) state = "pending";
+      else if (shield.matches(rules, post)) {
+        state = "hidden";
+        const slot = posts.layoutSlot(card, found);
+        if (slot !== card) entries.add(slot);
+      } else if (waiting && now < decisionAt) {
+        state = "pending";
+        nextCheck = Math.min(nextCheck, decisionAt);
+      }
+      if (card.getAttribute(stateAttribute) !== state) card.setAttribute(stateAttribute, state);
+    }
+    updateEntries(entries);
+
+    for (const media of document.querySelectorAll(mediaSelector)) {
+      if (media.closest(blockedContainer)) guard(media);
+    }
+    for (const media of guardedMedia.keys()) {
+      if (!media.isConnected || !media.closest(blockedContainer)) release(media);
+    }
+    if (Number.isFinite(nextCheck)) pendingTimer = setTimeout(evaluate, Math.max(1, nextCheck - now));
+  }
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(evaluate);
+  }
+
+  function onMedia(event) {
+    if (!(event.target instanceof HTMLMediaElement)) return;
+    const media = event.target;
+    const card = active && (media.closest(`[${stateAttribute}]`) ||
+      media.closest(posts.cardSelector) || posts.fallbackCard(media));
+    if (pagePending || media.closest(blockedContainer) || (card && card.getAttribute(stateAttribute) !== "allowed")) {
+      guard(media, event.type === "play" || event.type === "playing");
+      schedule();
+    }
+  }
+
+  const relevant = `${posts.relevant},${accountRows.selector}`;
+  function relevantMutation(mutation) {
+    const target = mutation.target.nodeType === Node.ELEMENT_NODE ? mutation.target : mutation.target.parentElement;
+    if (target?.closest(`[${stateAttribute}],[${hiddenEntry}],${relevant}`)) return true;
+    return [...mutation.addedNodes, ...mutation.removedNodes].some(node =>
+      node.nodeType === Node.ELEMENT_NODE && (node.matches(relevant) || node.querySelector(relevant)));
+  }
+
+  syncScope();
+  new MutationObserver(mutations => {
+    if (pagePending && !document.documentElement?.hasAttribute(pendingPage)) {
+      document.documentElement?.setAttribute(pendingPage, "");
+    }
+    if (path !== location.pathname || ((active || pagePending) && mutations.some(relevantMutation))) schedule();
+  }).observe(document, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: [
+      "href", "alt", "content", "data-e2e", "data-video-id", "data-aweme-id", "data-post-id",
+      "data-username", "data-unique-id", "data-caption", "data-description", "src", "title", "aria-label"
+    ]
+  });
+
+  for (const type of ["play", "playing", "volumechange"]) document.addEventListener(type, onMedia, true);
+  function onNavigation() {
+    syncScope();
+    if (pagePending) evaluate();
+    else schedule();
+  }
+  addEventListener("pageshow", onNavigation);
+  addEventListener("popstate", onNavigation);
+  globalThis.navigation?.addEventListener("currententrychange", onNavigation);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) evaluate();
+  });
+
+  function refreshRules() {
+    settings = shield.readStoredSettings(stored);
+    rules = shield.compile(settings);
+    evaluate();
+  }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    const changed = shield.storageKeys.filter(key => changes[key]);
+    for (const key of changed) {
+      received.add(key);
+      stored[key] = changes[key].newValue;
+    }
+    if (ready && changed.length) refreshRules();
+  });
+  chrome.storage.local.get(shield.storageKeys).then(values => {
+    for (const key of shield.storageKeys) {
+      if (!received.has(key)) stored[key] = values[key];
+    }
+  }).catch(() => {
+    // Leave the page usable when saved settings are unavailable.
+  }).finally(() => {
+    ready = true;
+    refreshRules();
+  });
+  schedule();
+})();

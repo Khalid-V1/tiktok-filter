@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TikTok Filter</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="rules.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icons/48.png" width="42" height="42" alt="">
+      <div>
+        <h1>TikTok Filter</h1>
+        <p>Filters posts and accounts on TikTok web.</p>
+      </div>
+    </header>
+
+    <form id="settings">
+      <fieldset disabled id="controls">
+        <div class="preferences">
+          <label class="preference">
+            <span>Filtering</span>
+            <input type="checkbox" id="enabled" role="switch">
+          </label>
+        </div>
+
+        <section class="editor" aria-labelledby="rule-heading">
+          <h2 id="rule-heading">Custom rules</h2>
+          <div role="tablist" aria-label="Rule type" class="tabs">
+            <button type="button" role="tab" id="tab-keywords" aria-controls="rule-panel" aria-selected="true" data-list="keywords">Keywords</button>
+            <button type="button" role="tab" id="tab-hashtags" aria-controls="rule-panel" aria-selected="false" data-list="hashtags" tabindex="-1">Hashtags</button>
+            <button type="button" role="tab" id="tab-accounts" aria-controls="rule-panel" aria-selected="false" data-list="accounts" tabindex="-1">Accounts</button>
+            <button type="button" role="tab" id="tab-videos" aria-controls="rule-panel" aria-selected="false" data-list="videos" tabindex="-1">Post IDs</button>
+          </div>
+          <div id="rule-panel" role="tabpanel" aria-labelledby="tab-keywords">
+            <label for="rules" class="sr-only" id="rules-label">Keywords</label>
+            <textarea id="rules" rows="6" spellcheck="false" dir="auto" aria-describedby="rule-hint"></textarea>
+            <p id="rule-hint"></p>
+          </div>
+        </section>
+
+        <div class="actions">
+          <button type="submit" class="primary">Save changes</button>
+          <button type="button" id="import">Import</button>
+          <button type="button" id="export">Export</button>
+          <input type="file" id="backup-file" accept="application/json,.json" hidden>
+        </div>
+      </fieldset>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,34 @@
+[data-ttfs-state="hidden"],
+[data-ttfs-entry-hidden] {
+  display: none !important;
+}
+
+:root[data-ttfs-page-pending] body,
+:root[data-ttfs-page-pending] body * {
+  visibility: hidden !important;
+}
+
+:root[data-ttfs-active] :is(
+  [data-ttfs-state="pending"],
+  [data-e2e="recommend-list-item"],
+  [data-e2e="feed-item"],
+  [data-e2e="video-feed-item"],
+  [data-e2e="user-post-item"],
+  [data-e2e="search-video-item"],
+  [data-e2e="search_video-item"],
+  [data-e2e="explore-item"],
+  [class*="-DivVideoCardContainer"]
+):not([data-ttfs-state="allowed"]):not([data-ttfs-state="allowed"] *),
+:root[data-ttfs-active] :is(
+  [data-ttfs-state="pending"],
+  [data-e2e="recommend-list-item"],
+  [data-e2e="feed-item"],
+  [data-e2e="video-feed-item"],
+  [data-e2e="user-post-item"],
+  [data-e2e="search-video-item"],
+  [data-e2e="search_video-item"],
+  [data-e2e="explore-item"],
+  [class*="-DivVideoCardContainer"]
+):not([data-ttfs-state="allowed"]):not([data-ttfs-state="allowed"] *) * {
+  visibility: hidden !important;
+}
