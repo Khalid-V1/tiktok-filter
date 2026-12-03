@@ -12,7 +12,13 @@
   const blockedContainer = `[${stateAttribute}="hidden"],[${stateAttribute}="pending"],[${hiddenEntry}]`;
   const cards = new Map();
   const profileHashtagCards = new Map();
+  const profileHashtagSlots = new Map();
+  const profileList = '#user-post-item-list,[data-e2e^="user-post-item-list"],[data-e2e^="user-liked-item-list"],[data-e2e^="user-repost-item-list"]';
   const profileGrid = '[class$="-DivVideoFeed"],[class*="-DivVideoFeed "],[class$="-DivVideoFeedV2"],[class*="-DivVideoFeedV2 "],[role="grid"]';
+  const profilePostLink = 'a[href*="/video/"],a[href*="/photo/"]';
+  const profilePostId = "[data-video-id],[data-aweme-id],[data-post-id]";
+  const profilePost = `${profilePostLink},${profilePostId}`;
+  const profileLayout = `${profileList},${profileGrid}`;
   const guardedMedia = new Map();
   const stored = {};
   const received = new Set();
@@ -81,6 +87,7 @@
       path + "\n" + hashtagSignature : "";
     if (scope !== profileHashtagScope) {
       profileHashtagCards.clear();
+      profileHashtagSlots.clear();
       profileHashtagScope = scope;
     }
     if (!scope) return null;
@@ -94,7 +101,7 @@
     // Preview replacements can drop captions or change the player's source for the same post.
     let state = profileHashtagCards.get(id);
     if (!state) {
-      state = { since: now, hasText: false, blocked: false, slot: null };
+      state = { id, since: now, hasText: false, blocked: false };
       profileHashtagCards.set(id, state);
     }
     state.hasText ||= Boolean(post.captions.length || post.hashtags.length);
@@ -102,24 +109,55 @@
     return state;
   }
 
-  function profileHashtagSlot(card, members, state) {
-    const grid = card.closest('[data-e2e="user-post-item-list"]') || card.parentElement?.closest(profileGrid);
+  function profileSlotHasOtherPost(slot, id) {
+    const candidates = [...slot.querySelectorAll(profilePost)];
+    if (slot.matches(profilePost)) candidates.unshift(slot);
+    return candidates.some(element => {
+      const currentId = element.matches(profilePostLink) ? shield.parseLink(element.href).video :
+        element.getAttribute("data-video-id") || element.getAttribute("data-aweme-id") ||
+        element.getAttribute("data-post-id");
+      return currentId && /^\d+$/.test(currentId) && currentId !== id;
+    });
+  }
+
+  function profileHashtagSlot(card, members, id) {
+    const grid = card.closest(profileList) || card.parentElement?.closest(profileGrid);
     if (grid && grid !== card) {
       let slot = card;
       while (slot.parentElement !== grid) slot = slot.parentElement;
-      if (!members.some(other => other !== card && slot.contains(other))) {
-        state.slot = slot;
-        return slot;
-      }
+      if (!members.some(other => other !== card && slot.contains(other)) &&
+          !profileSlotHasOtherPost(slot, id)) return slot;
     }
 
-    const previous = state.slot;
-    if (previous?.isConnected && previous.contains(card) &&
-        !members.some(other => other !== card && previous.contains(other))) return previous;
+    for (const [slot, postId] of profileHashtagSlots) {
+      if (postId === id && slot.isConnected && slot.contains(card) &&
+          !members.some(other => other !== card && slot.contains(other)) &&
+          !profileSlotHasOtherPost(slot, id)) return slot;
+    }
 
     const slot = posts.layoutSlot(card, members);
-    state.slot = slot === card ? null : slot;
-    return slot;
+    return profileSlotHasOtherPost(slot, id) ? card : slot;
+  }
+
+  function retainProfileHashtagSlots(entries) {
+    // A hidden grid cell can briefly lose its entire preview while TikTok rebuilds it.
+    for (const [slot, id] of profileHashtagSlots) {
+      if (!slot.isConnected || profileSlotHasOtherPost(slot, id)) profileHashtagSlots.delete(slot);
+      else entries.add(slot);
+    }
+  }
+
+  function isProfileTileReplacement(mutation) {
+    const target = mutation.target;
+    const inGrid = target.nodeType === Node.ELEMENT_NODE && target.closest(profileLayout);
+    if (mutation.type === "attributes") {
+      return inGrid && ["href", "data-video-id", "data-aweme-id", "data-post-id"].includes(mutation.attributeName);
+    }
+    if (mutation.type !== "childList") return false;
+
+    const selector = inGrid ? profilePost : profileList;
+    return [...mutation.addedNodes, ...mutation.removedNodes].some(node =>
+      node.nodeType === Node.ELEMENT_NODE && (node.matches(selector) || node.querySelector(selector)));
   }
 
   function checkPage(index, now) {
@@ -184,7 +222,7 @@
       }
       let state = "allowed";
       const profileHashtag = profileHashtagState(post, profileRules, now);
-      const waiting = waitingForText(post, !profileHashtag) || (rules.accounts.size && !post.accounts.length) ||
+      const waiting = waitingForText(post, !profileRules) || (rules.accounts.size && !post.accounts.length) ||
         (rules.videos.size && !post.ids.length);
       const decisionAt = Math.max(
         waiting ? record.since + metadataWait : 0,
@@ -193,15 +231,20 @@
       if (!ready) state = "pending";
       else if (profileHashtag?.blocked || shield.matches(rules, post)) {
         state = "hidden";
-        const slot = profileHashtag?.blocked ?
-          profileHashtagSlot(card, found, profileHashtag) : posts.layoutSlot(card, found);
-        if (slot !== card) entries.add(slot);
+        if (profileHashtag?.blocked) {
+          const slot = profileHashtagSlot(card, found, profileHashtag.id);
+          profileHashtagSlots.set(slot, profileHashtag.id);
+        } else {
+          const slot = posts.layoutSlot(card, found);
+          if (slot !== card) entries.add(slot);
+        }
       } else if (now < decisionAt) {
         state = "pending";
         nextCheck = Math.min(nextCheck, decisionAt);
       }
       if (card.getAttribute(stateAttribute) !== state) card.setAttribute(stateAttribute, state);
     }
+    retainProfileHashtagSlots(entries);
     updateEntries(entries);
 
     for (const media of document.querySelectorAll(mediaSelector)) {
@@ -241,7 +284,11 @@
     if (pagePending && !document.documentElement?.hasAttribute(pendingPage)) {
       document.documentElement?.setAttribute(pendingPage, "");
     }
-    if (path !== location.pathname || ((active || pagePending) && mutations.some(relevantMutation))) schedule();
+    if (path === location.pathname && profileHashtagScope && mutations.some(isProfileTileReplacement)) {
+      evaluate();
+    } else if (path !== location.pathname || ((active || pagePending) && mutations.some(relevantMutation))) {
+      schedule();
+    }
   }).observe(document, {
     childList: true,
     subtree: true,
