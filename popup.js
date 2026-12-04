@@ -1,28 +1,91 @@
 "use strict";
 
 const shield = globalThis.FeedShield;
+const translations = globalThis.TikTokFilterCopy;
+const languageKey = "feedShieldPopupLanguage";
+
 const form = document.getElementById("settings");
 const controls = document.getElementById("controls");
+const languageButton = document.getElementById("language");
+const languageName = languageButton.querySelector("span");
+const staticCopy = document.querySelectorAll("[data-copy]");
 const tabs = [...document.querySelectorAll("[data-list]")];
 const editor = document.getElementById("rules");
 const panel = document.getElementById("rule-panel");
 const label = document.getElementById("rules-label");
 const hint = document.getElementById("rule-hint");
 const enabled = document.getElementById("enabled");
+const filterState = document.getElementById("filter-state");
 const backupFile = document.getElementById("backup-file");
+const ruleError = document.getElementById("rule-error");
 const status = document.getElementById("status");
-const examples = {
-  keywords: ["game ending\nfinal boss", "One word or phrase per line. Matches captions and available titles."],
-  hashtags: ["#spoileralert", "One exact hashtag per line."],
-  accounts: ["@example_creator", "One handle or profile URL per line."],
-  videos: ["7123456789012345678", "One post ID or full TikTok post URL per line."]
-};
-let drafts = {};
-let active = "keywords";
 
-function announce(message, error = false) {
-  status.textContent = message;
-  status.toggleAttribute("data-error", error);
+const browserLanguage = navigator.language.split("-")[0] === "ar" ? "ar" : "en";
+let language = browserLanguage;
+let copy = translations[language];
+let drafts = Object.fromEntries(shield.lists.map(key => [key, ""]));
+let active = "keywords";
+let notice = null;
+
+function renderFeedback(target, feedback) {
+  target.textContent = feedback ? copy[feedback.key] : "";
+  target.dataset.tone = feedback?.tone || "";
+  if (feedback?.key !== "invalidRule") return;
+
+  const { ruleKey, value } = feedback.details;
+  target.textContent = copy.invalidRule.replace("{list}", copy.lists[ruleKey].label);
+  if (value) {
+    const entry = document.createElement("bdi");
+    entry.textContent = value;
+    target.append(" (", entry, ")");
+  }
+}
+
+function renderNotice() {
+  const hasFieldError = notice?.inEditor && notice.details.ruleKey === active;
+  if (hasFieldError) editor.setAttribute("aria-invalid", "true");
+  else editor.removeAttribute("aria-invalid");
+  editor.setAttribute("aria-describedby", hasFieldError ? "rule-error rule-hint" : "rule-hint");
+  renderFeedback(ruleError, hasFieldError ? notice : null);
+  renderFeedback(status, hasFieldError ? null : notice);
+}
+
+function announce(key, tone = "neutral", details = null, inEditor = false) {
+  if (key === "unsaved" && notice?.key === key) return;
+  notice = { key, tone, details, inEditor };
+  renderNotice();
+}
+
+function renderEditorCopy() {
+  const list = copy.lists[active];
+  label.textContent = list.label;
+  editor.placeholder = list.example;
+  editor.dir = active === "accounts" || active === "videos" ? "ltr" : "auto";
+  hint.textContent = list.hint;
+}
+
+function renderFilterState() {
+  filterState.textContent = enabled.checked ? copy.on : copy.off;
+}
+
+function showLanguage(nextLanguage) {
+  language = nextLanguage;
+  copy = translations[language];
+  document.documentElement.lang = language;
+  document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+  document.title = copy.title;
+
+  const next = language === "ar" ? "en" : "ar";
+  languageName.lang = next;
+  languageName.dir = next === "ar" ? "rtl" : "ltr";
+  languageName.textContent = next === "ar" ? "العربية" : "English";
+  languageButton.setAttribute("aria-label", copy.switchLanguage);
+
+  for (const node of staticCopy) node.textContent = copy[node.dataset.copy];
+  for (const tab of tabs) tab.textContent = copy.lists[tab.dataset.list].label;
+  renderEditorCopy();
+  renderFilterState();
+  renderNotice();
 }
 
 function showTab(key) {
@@ -31,42 +94,47 @@ function showTab(key) {
     const selected = tab.dataset.list === key;
     tab.setAttribute("aria-selected", selected);
     tab.tabIndex = selected ? 0 : -1;
-    if (selected) {
-      panel.setAttribute("aria-labelledby", tab.id);
-      label.textContent = tab.textContent;
-    }
+    if (selected) panel.setAttribute("aria-labelledby", tab.id);
   }
   editor.value = drafts[key];
-  [editor.placeholder, hint.textContent] = examples[key];
+  renderEditorCopy();
+  renderNotice();
 }
 
 function showSettings(settings) {
   drafts = Object.fromEntries(shield.lists.map(key => [key, settings[key].join("\n")]));
   enabled.checked = settings.enabled;
+  renderFilterState();
   showTab(active);
 }
 
 function editedSettings() {
-  const settings = { enabled: enabled.checked };
-  for (const key of shield.lists) {
-    try {
-      settings[key] = shield.cleanList(key, drafts[key].split(/\r?\n/), true);
-    } catch (error) {
-      showTab(key);
-      editor.focus();
-      throw error;
-    }
+  return {
+    enabled: enabled.checked,
+    ...Object.fromEntries(shield.lists.map(key => [key,
+      shield.cleanList(key, drafts[key].split(/\r?\n/), true)
+    ]))
+  };
+}
+
+function showError(error, fallback, focusRule = false) {
+  if (focusRule && error?.code === "invalidRule") {
+    showTab(error.ruleKey);
+    announce(error.code, "error", error, true);
+    editor.focus();
+    return;
   }
-  return settings;
+  announce(Object.hasOwn(copy, error?.code) ? error.code : fallback, "error", error);
 }
 
 for (const tab of tabs) {
   tab.addEventListener("click", () => showTab(tab.dataset.list));
   tab.addEventListener("keydown", event => {
     const index = tabs.indexOf(tab);
+    const direction = language === "ar" ? -1 : 1;
     const positions = {
-      ArrowLeft: (index + tabs.length - 1) % tabs.length,
-      ArrowRight: (index + 1) % tabs.length,
+      ArrowLeft: (index + tabs.length - direction) % tabs.length,
+      ArrowRight: (index + tabs.length + direction) % tabs.length,
       Home: 0,
       End: tabs.length - 1
     };
@@ -78,10 +146,30 @@ for (const tab of tabs) {
   });
 }
 
-form.addEventListener("input", () => announce(""), true);
+languageButton.addEventListener("click", async () => {
+  if (languageButton.hasAttribute("aria-busy")) return;
+  const next = language === "ar" ? "en" : "ar";
+  languageButton.setAttribute("aria-busy", "true");
+  try {
+    showLanguage(next);
+    await chrome.storage.local.set({ [languageKey]: next });
+  } catch {
+    announce("languageError", "error");
+  } finally {
+    languageButton.removeAttribute("aria-busy");
+  }
+});
+
 editor.addEventListener("input", () => {
   drafts[active] = editor.value;
+  announce("unsaved");
 });
+
+enabled.addEventListener("input", () => {
+  renderFilterState();
+  announce("unsaved");
+});
+
 form.addEventListener("submit", async event => {
   event.preventDefault();
   if (controls.disabled) return;
@@ -89,15 +177,15 @@ form.addEventListener("submit", async event => {
     drafts[active] = editor.value;
     const settings = editedSettings();
     controls.disabled = true;
-    announce("Saving changes…");
+    announce("saving");
     await chrome.storage.local.set({
       [shield.storageKey]: settings,
       [shield.accountsKey]: settings.accounts
     });
     showSettings(settings);
-    announce("Changes saved.");
+    announce("saved", "success");
   } catch (error) {
-    announce(error.message || "Could not save settings.", true);
+    showError(error, "saveError", true);
   } finally {
     controls.disabled = false;
   }
@@ -110,12 +198,16 @@ backupFile.addEventListener("change", async () => {
   if (!file) return;
   try {
     controls.disabled = true;
-    if (file.size > shield.maxBackupBytes) throw new Error("Choose a backup under 1 MB.");
+    if (file.size > shield.maxBackupBytes) {
+      announce("largeImport", "error");
+      return;
+    }
     const settings = shield.fromBackup(JSON.parse(await file.text()));
     showSettings(settings);
-    announce("Backup loaded. Select Save changes to apply it.");
+    announce("loadedBackup", "success");
   } catch (error) {
-    announce(error instanceof SyntaxError ? "This file is not valid JSON." : error.message, true);
+    if (error instanceof SyntaxError) announce("invalidJson", "error");
+    else showError(error, "importError");
   } finally {
     controls.disabled = false;
   }
@@ -126,22 +218,30 @@ document.getElementById("export").addEventListener("click", () => {
     const settings = editedSettings();
     const json = JSON.stringify(shield.toBackup(settings), null, 2);
     const blob = new Blob([json], { type: "application/json" });
-    if (blob.size > shield.maxBackupBytes) throw new Error("Use a rule list under 1 MB to export.");
+    if (blob.size > shield.maxBackupBytes) {
+      announce("largeExport", "error");
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const download = document.createElement("a");
     download.href = url;
     download.download = "tiktok-filter-rules.json";
     download.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    announce("Rules exported.");
+    announce("exported", "success");
   } catch (error) {
-    announce(error.message || "Could not export rules.", true);
+    showError(error, "exportError", true);
   }
 });
 
-chrome.storage.local.get(shield.storageKeys).then(stored => {
+showLanguage(browserLanguage);
+chrome.storage.local.get([...shield.storageKeys, languageKey]).then(stored => {
+  const savedLanguage = stored[languageKey];
+  if (savedLanguage === "en" || savedLanguage === "ar") showLanguage(savedLanguage);
   showSettings(shield.readStoredSettings(stored));
   controls.disabled = false;
 }).catch(() => {
-  announce("Could not load settings. Reopen the extension to retry.", true);
+  announce("loadError", "error");
+}).finally(() => {
+  languageButton.disabled = false;
 });

@@ -60,6 +60,10 @@ globalThis.FeedShield = (() => {
     return /^\d+$/.test(value) ? value : parseLink(value).video || "";
   }
 
+  function validationError(code, message, details = {}) {
+    return Object.assign(new Error(message), { code, ...details });
+  }
+
   function cleanList(key, items, strict = false) {
     const seen = new Set();
     const cleaned = [];
@@ -68,7 +72,13 @@ globalThis.FeedShield = (() => {
       if (typeof item === "string" && (!value || value.startsWith("//"))) continue;
       const normalized = normalizeRule(key, value);
       if (!normalized) {
-        if (strict) throw new Error(`Check the entry in ${key}: ${value.slice(0, 60) || "(invalid value)"}.`);
+        if (strict) {
+          const entry = value.slice(0, 60);
+          throw validationError("invalidRule", `Check the entry in ${key}: ${entry || "(invalid value)"}.`, {
+            ruleKey: key,
+            value: entry
+          });
+        }
         continue;
       }
       if (seen.has(normalized)) continue;
@@ -95,12 +105,12 @@ globalThis.FeedShield = (() => {
 
   function fromBackup(input) {
     if (input?.format !== "tiktok-feed-shield" || input.version !== 1) {
-      throw new Error("Choose a TikTok Filter JSON backup.");
+      throw validationError("invalidBackupFormat", "Choose a TikTok Filter JSON backup.");
     }
     const settings = input.settings;
     if (typeof settings?.enabled !== "boolean" ||
         !lists.every(key => Array.isArray(settings[key]))) {
-      throw new Error("This backup is missing settings or rule lists.");
+      throw validationError("invalidBackupSettings", "This backup is missing settings or rule lists.");
     }
     return {
       enabled: settings.enabled,
