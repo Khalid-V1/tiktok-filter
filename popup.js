@@ -6,8 +6,7 @@ const languageKey = "feedShieldPopupLanguage";
 
 const form = document.getElementById("settings");
 const controls = document.getElementById("controls");
-const languageButton = document.getElementById("language");
-const languageName = languageButton.querySelector("span");
+const languageSelect = document.getElementById("language");
 const staticCopy = document.querySelectorAll("[data-copy]");
 const tabs = [...document.querySelectorAll("[data-list]")];
 const editor = document.getElementById("rules");
@@ -20,12 +19,27 @@ const backupFile = document.getElementById("backup-file");
 const ruleError = document.getElementById("rule-error");
 const status = document.getElementById("status");
 
-const browserLanguage = navigator.language.split("-")[0] === "ar" ? "ar" : "en";
+function matchLanguage(locale) {
+  const tag = locale.toLowerCase();
+  if (Object.hasOwn(translations, tag)) return tag;
+  const base = tag.split("-")[0];
+  if (Object.hasOwn(translations, base)) return base;
+}
+
+const browserLanguage = navigator.languages.map(matchLanguage).find(Boolean) || "en";
 let language = browserLanguage;
 let copy = translations[language];
 let drafts = Object.fromEntries(shield.lists.map(key => [key, ""]));
 let active = "keywords";
 let notice = null;
+let languageWrite = Promise.resolve();
+
+for (const [tag, translation] of Object.entries(translations)) {
+  const option = new Option(translation.name, tag);
+  option.lang = tag;
+  option.dir = translation.direction;
+  languageSelect.add(option);
+}
 
 function renderFeedback(target, feedback) {
   target.textContent = feedback ? copy[feedback.key] : "";
@@ -72,14 +86,9 @@ function showLanguage(nextLanguage) {
   language = nextLanguage;
   copy = translations[language];
   document.documentElement.lang = language;
-  document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+  document.documentElement.dir = copy.direction;
   document.title = copy.title;
-
-  const next = language === "ar" ? "en" : "ar";
-  languageName.lang = next;
-  languageName.dir = next === "ar" ? "rtl" : "ltr";
-  languageName.textContent = next === "ar" ? "العربية" : "English";
-  languageButton.setAttribute("aria-label", copy.switchLanguage);
+  languageSelect.value = language;
 
   for (const node of staticCopy) node.textContent = copy[node.dataset.copy];
   for (const tab of tabs) tab.textContent = copy.lists[tab.dataset.list].label;
@@ -131,7 +140,7 @@ for (const tab of tabs) {
   tab.addEventListener("click", () => showTab(tab.dataset.list));
   tab.addEventListener("keydown", event => {
     const index = tabs.indexOf(tab);
-    const direction = language === "ar" ? -1 : 1;
+    const direction = copy.direction === "rtl" ? -1 : 1;
     const positions = {
       ArrowLeft: (index + tabs.length - direction) % tabs.length,
       ArrowRight: (index + tabs.length + direction) % tabs.length,
@@ -146,18 +155,15 @@ for (const tab of tabs) {
   });
 }
 
-languageButton.addEventListener("click", async () => {
-  if (languageButton.hasAttribute("aria-busy")) return;
-  const next = language === "ar" ? "en" : "ar";
-  languageButton.setAttribute("aria-busy", "true");
-  try {
-    showLanguage(next);
-    await chrome.storage.local.set({ [languageKey]: next });
-  } catch {
-    announce("languageError", "error");
-  } finally {
-    languageButton.removeAttribute("aria-busy");
-  }
+languageSelect.addEventListener("change", () => {
+  const next = languageSelect.value;
+  if (next === language || !Object.hasOwn(translations, next)) return;
+  showLanguage(next);
+  languageWrite = languageWrite
+    .then(() => chrome.storage.local.set({ [languageKey]: next }))
+    .catch(() => {
+      if (language === next) announce("languageError", "error");
+    });
 });
 
 editor.addEventListener("input", () => {
@@ -237,11 +243,11 @@ document.getElementById("export").addEventListener("click", () => {
 showLanguage(browserLanguage);
 chrome.storage.local.get([...shield.storageKeys, languageKey]).then(stored => {
   const savedLanguage = stored[languageKey];
-  if (savedLanguage === "en" || savedLanguage === "ar") showLanguage(savedLanguage);
+  if (Object.hasOwn(translations, savedLanguage)) showLanguage(savedLanguage);
   showSettings(shield.readStoredSettings(stored));
   controls.disabled = false;
 }).catch(() => {
   announce("loadError", "error");
 }).finally(() => {
-  languageButton.disabled = false;
+  languageSelect.disabled = false;
 });

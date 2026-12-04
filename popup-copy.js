@@ -2,9 +2,11 @@
 
 globalThis.TikTokFilterCopy = {
   en: {
+    name: "English",
+    direction: "ltr",
     title: "TikTok Filter",
     summary: "Hide posts and accounts on TikTok web.",
-    switchLanguage: "Switch to Arabic",
+    languageLabel: "Language",
     filtering: "Feed filtering",
     on: "On",
     off: "Off",
@@ -52,9 +54,11 @@ globalThis.TikTokFilterCopy = {
     }
   },
   ar: {
+    name: "العربية",
+    direction: "rtl",
     title: "فلتر تيك توك",
     summary: "أخفِ المنشورات والحسابات على موقع تيك توك.",
-    switchLanguage: "التبديل إلى الإنجليزية",
+    languageLabel: "اللغة",
     filtering: "فلترة المحتوى",
     on: "مفعّلة",
     off: "متوقفة",
@@ -85,9 +89,9 @@ globalThis.TikTokFilterCopy = {
         hint: "كلمة أو عبارة واحدة في كل سطر. تُطابق أوصاف المنشورات والعناوين المتاحة."
       },
       hashtags: {
-        label: "الوسوم",
+        label: "هاشتاج",
         example: "#حرق_الأحداث",
-        hint: "وسم واحد في كل سطر. تُطابق الوسوم حرفيًا."
+        hint: "هاشتاج واحد في كل سطر. يطابق الفلتر الهاشتاج كاملًا."
       },
       accounts: {
         label: "الحسابات",

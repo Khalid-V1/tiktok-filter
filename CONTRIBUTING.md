@@ -13,6 +13,12 @@
 - Keep credentials, session data, personal blocklists, and private screenshots out of commits and reports. Use sample handles and post IDs in examples.
 - Leave version bumps and release tags to the maintainer unless the pull request specifically covers a release.
 
+## Add a popup translation
+
+Copy the English entry in `popup-copy.js` and give it a lowercase language tag, such as `fr` or `pt-br`. Set `name` to the language name as its speakers write it and `direction` to `ltr` or `rtl`. Translate the popup labels, feedback, and all four rule lists. Keep the `{list}` placeholder in `invalidRule`.
+
+The new entry appears in the **Language** menu automatically. Load the extension in Chrome, select the language, and reopen the popup to verify that the choice persists. Check that tabs and their arrow keys follow the chosen direction and that handles, post IDs, and URLs remain readable.
+
 ## Test the affected behavior
 
 Open `chrome://extensions`, enable **Developer mode**, and load the repository folder with **Load unpacked**. After editing, reload the extension and refresh the relevant TikTok page.

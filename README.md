@@ -1,6 +1,6 @@
 # TikTok Filter
 
-**Status: v0.9.0 Beta.**
+**Status: v0.9.1 Beta.**
 
 Filter posts and accounts across desktop TikTok, including For You, Following, search, and profile grids. Matching items disappear from the page and the layout closes the space they occupied. Direct links to filtered profiles, posts, or hashtags return to For You automatically.
 
@@ -11,7 +11,7 @@ Filter posts and accounts across desktop TikTok, including For You, Following, s
 3. Click **Load unpacked** and select the folder containing `manifest.json`.
 4. Open TikTok’s For You feed or refresh its tab if it was already open.
 
-Use the language button at the top of the popup to switch between English and Arabic. The popup remembers your choice.
+Use the **Language** menu at the top of the popup to choose a language. The popup remembers your choice.
 
 ## Add or change rules
 
