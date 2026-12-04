@@ -12,14 +12,16 @@
 <body>
   <main>
     <header class="brand">
-      <img src="icons/48.png" width="36" height="36" alt="">
+      <img src="icons/48.png" width="40" height="40" alt="">
       <div class="brand-copy">
         <h1 data-copy="title">TikTok Filter</h1>
         <p data-copy="summary">Hide posts and accounts on TikTok web.</p>
       </div>
       <label class="language-field" for="language">
         <span data-copy="languageLabel">Language</span>
-        <select id="language" disabled></select>
+        <select id="language" disabled>
+          <button type="button"><selectedcontent></selectedcontent></button>
+        </select>
       </label>
     </header>
 
@@ -50,8 +52,10 @@
         </section>
 
         <div class="actions">
-          <button type="button" id="import" data-copy="import">Import</button>
-          <button type="button" id="export" data-copy="export">Export</button>
+          <div class="backup-actions">
+            <button type="button" id="import" data-copy="import">Import</button>
+            <button type="button" id="export" data-copy="export">Export</button>
+          </div>
           <button type="submit" class="primary" data-copy="save">Save changes</button>
           <input type="file" id="backup-file" accept="application/json,.json" hidden>
         </div>

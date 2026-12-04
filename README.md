@@ -1,8 +1,16 @@
 # TikTok Filter
 
-**Status: v0.9.1 Beta.**
+**Status: v1.0.0.**
 
 Filter posts and accounts across desktop TikTok, including For You, Following, search, and profile grids. Matching items disappear from the page and the layout closes the space they occupied. Direct links to filtered profiles, posts, or hashtags return to For You automatically.
+
+## Disclaimer
+
+TikTok Filter is an independent browser extension and is not affiliated with, endorsed by, or sponsored by TikTok or ByteDance.
+
+TikTok and its associated trademarks are the property of their respective owners.
+
+The extension uses a TikTok-inspired color palette while maintaining its own independent visual identity.
 
 ## Install on Chrome
 
